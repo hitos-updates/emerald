@@ -1,0 +1,58 @@
+name: Port ROM
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Recovery ROM emerald, ссылка на .zip'
+        required: true
+      port_url:
+        description: 'Recovery ROM K60 Ultra, ссылка на .zip'
+        required: true
+      codename:
+        description: 'Кодовое имя'
+        required: true
+        default: 'emerald'
+
+permissions:
+  contents: write
+
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      BASE_URL: ${{ inputs.base_url }}
+      PORT_URL: ${{ inputs.port_url }}
+      CODENAME: ${{ inputs.codename }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Место
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          sudo mkdir -p /mnt/work && sudo chown $USER /mnt/work
+          df -h / /mnt
+      - name: Инструменты
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y erofs-utils aria2 p7zip-full unzip
+          mkdir -p /tmp/pdg && cd /tmp/pdg
+          gh release download --repo ssut/payload-dumper-go --pattern '*linux_amd64.tar.gz'
+          tar xf *.tar.gz
+          sudo install -m755 payload-dumper-go /usr/local/bin/
+      - name: Скачать прошивки
+        run: |
+          cd /mnt/work
+          aria2c -x16 -s16 -o base.zip "$BASE_URL"
+          aria2c -x16 -s16 -o port.zip "$PORT_URL"
+      - name: Порт
+        run: sudo -E bash port.sh /mnt/work/base.zip /mnt/work/port.zip
+      - name: Упаковать
+        run: |
+          cd /mnt/work/out
+          sudo 7z a -mx=0 -v1900m "../${CODENAME}-port.7z" ./*
+      - name: Release
+        run: |
+          gh release create "port-${{ github.run_number }}" /mnt/work/${CODENAME}-port.7z.* \
+            --title "$CODENAME port #${{ github.run_number }}" \
+            --notes "Склеить: 7z x ${CODENAME}-port.7z.001"
